@@ -493,10 +493,17 @@ CREATE POLICY "Owners can view their own transfer revisions"
         )
     );
 
--- Explicitly revoke direct anon table enumeration and restrict atomic RPCs to service_role
+-- Explicitly revoke direct anon table enumeration and grant required privileges
+-- to service_role (backend server) and authenticated (governed by RLS policies).
 REVOKE ALL ON public.transfers FROM anon;
 REVOKE ALL ON public.transfer_payloads FROM anon;
 REVOKE ALL ON public.transfer_revisions FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.transfers TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.transfer_payloads TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.transfer_revisions TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.transfers TO authenticated;
+GRANT SELECT, UPDATE ON TABLE public.transfer_payloads TO authenticated;
+GRANT SELECT ON TABLE public.transfer_revisions TO authenticated;
 REVOKE EXECUTE ON FUNCTION public.create_transfer_atomic FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.update_transfer_content_atomic FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.purge_expired_temporary_transfers FROM PUBLIC, anon, authenticated;

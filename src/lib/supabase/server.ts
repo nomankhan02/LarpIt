@@ -146,6 +146,8 @@ export function getSupabaseServiceClient(): SupabaseClient {
     return cachedAdminClient;
   }
 
+  const isOpaqueSecretKey = serviceKey.startsWith("sb_secret_");
+
   cachedAdminUrl = url;
   cachedAdminKey = serviceKey;
   cachedAdminClient = createClient(url, serviceKey, {
@@ -154,7 +156,16 @@ export function getSupabaseServiceClient(): SupabaseClient {
       autoRefreshToken: false,
     },
     global: {
-      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
+      fetch: (input, init) => {
+        if (isOpaqueSecretKey && init?.headers) {
+          const headers = new Headers(init.headers);
+          if (headers.get("authorization") === `Bearer ${serviceKey}`) {
+            headers.delete("authorization");
+          }
+          return fetch(input, { ...init, headers, cache: "no-store" });
+        }
+        return fetch(input, { ...init, cache: "no-store" });
+      },
     },
   });
 

@@ -102,20 +102,21 @@ function throwOnSupabaseQueryError(
   });
 
   const msg = error.message ?? "Database query failed.";
+  const codeTag = error.code ? `${error.code}: ` : "";
   if (
     error.code === "42501" ||
     /permission denied|row-level security|invalid api key/i.test(msg)
   ) {
     throw new TransferServiceError(
       "CONFIGURATION_ERROR",
-      "Supabase denied read access to transfers. Verify SUPABASE_SERVICE_ROLE_KEY is set to your project's service_role or sb_secret_ key (not the anon/publishable key).",
+      `Supabase denied access during ${operation} (${codeTag}${msg}). Ensure service_role has table privileges on public.transfers/transfer_payloads/transfer_revisions and SUPABASE_SERVICE_ROLE_KEY is valid.`,
       503
     );
   }
 
   throw new TransferServiceError(
     "INTERNAL_ERROR",
-    `Database error during transfer ${operation}: ${msg}`,
+    `Database error during transfer ${operation} (${codeTag}${msg})`,
     500
   );
 }

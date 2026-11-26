@@ -575,9 +575,12 @@ describe("LarpIt Core Backend, Database Engine, Security & API Verification", ()
     expect(sql).toContain("ALTER TABLE public.transfer_payloads ENABLE ROW LEVEL SECURITY;");
     expect(sql).toContain("ALTER TABLE public.transfers FORCE ROW LEVEL SECURITY;");
 
-    // Verify anonymous enumeration is revoked and service_role granted execute
+    // Verify anonymous enumeration is revoked and service_role granted table & RPC privileges
     expect(sql).toContain("REVOKE ALL ON public.transfers FROM anon;");
     expect(sql).toContain("REVOKE ALL ON public.transfer_payloads FROM anon;");
+    expect(sql).toContain("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.transfers TO service_role;");
+    expect(sql).toContain("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.transfer_payloads TO service_role;");
+    expect(sql).toContain("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.transfer_revisions TO service_role;");
     expect(sql).toContain("GRANT EXECUTE ON FUNCTION public.create_transfer_atomic TO service_role;");
   });
 
@@ -850,10 +853,12 @@ describe("LarpIt Core Backend, Database Engine, Security & API Verification", ()
         statusCode: 503,
       });
 
-      // 2. PostgREST 42501 permission denied on SELECT is surfaced as 503 CONFIGURATION_ERROR, not 404
+      // 2. PostgREST 42501 permission denied on SELECT is surfaced as 503 CONFIGURATION_ERROR with the exact error code/message
       process.env.SUPABASE_SERVICE_ROLE_KEY = "sb_secret_valid_format_key";
-      globalThis.fetch = (async () =>
-        new Response(
+      let capturedHeaders: Headers | null = null;
+      globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        capturedHeaders = new Headers(init?.headers);
+        return new Response(
           JSON.stringify({
             code: "42501",
             message: "permission denied for table transfers",
@@ -862,12 +867,19 @@ describe("LarpIt Core Backend, Database Engine, Security & API Verification", ()
             status: 403,
             headers: { "Content-Type": "application/json" },
           }
-        )) as typeof fetch;
+        );
+      }) as typeof fetch;
 
       await expect(service.getTransferByCode("7GZDHV")).rejects.toMatchObject({
         code: "CONFIGURATION_ERROR",
         statusCode: 503,
+        message: expect.stringContaining("42501: permission denied for table transfers"),
       });
+
+      // 3. Verify sb_secret_ key is sent in apikey header and NOT as an invalid Bearer JWT
+      expect(capturedHeaders).not.toBeNull();
+      expect(capturedHeaders!.get("apikey")).toBe("sb_secret_valid_format_key");
+      expect(capturedHeaders!.get("authorization")).toBeNull();
     } finally {
       globalThis.fetch = origFetch;
       if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
