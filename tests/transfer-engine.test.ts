@@ -793,4 +793,87 @@ describe("LarpIt Core Backend, Database Engine, Security & API Verification", ()
       else process.env.SUPABASE_SERVICE_ROLE_KEY = prevServiceKey;
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // 15. Regression: Immediate Create-Then-Retrieve & Surface Supabase 42501 Errors
+  // ---------------------------------------------------------------------------
+  it("immediately retrieves a newly created transfer via HTTP route using its exact returned code", async () => {
+    const createReq = new NextRequest("http://localhost:3000/api/transfers", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "198.51.100.77",
+      },
+      body: JSON.stringify({
+        rawContent: "Immediate retrieval regression payload",
+        retentionMode: "persistent",
+      }),
+    });
+
+    const createRes = await createTransferRoute(createReq);
+    expect(createRes.status).toBe(201);
+    const created = await createRes.json();
+    const returnedCode: string = created.transfer.shortCode;
+    expect(returnedCode).toMatch(/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/);
+
+    const getReq = new NextRequest(
+      `http://localhost:3000/api/transfers/${encodeURIComponent(returnedCode)}`,
+      {
+        method: "GET",
+        headers: {
+          "x-forwarded-for": "198.51.100.77",
+        },
+      }
+    );
+
+    const getRes = await getTransferRoute(getReq, {
+      params: Promise.resolve({ code: returnedCode }),
+    });
+    expect(getRes.status).toBe(200);
+    const retrieved = await getRes.json();
+    expect(retrieved.transfer.shortCode).toBe(returnedCode);
+    expect(retrieved.transfer.rawContent).toBe("Immediate retrieval regression payload");
+  });
+
+  it("surfaces Supabase 42501 permission errors and publishable-key misconfiguration instead of masking them as 404 Not Found", async () => {
+    const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const prevServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const origFetch = globalThis.fetch;
+
+    try {
+      // 1. Misconfigured sb_publishable_ key in SUPABASE_SERVICE_ROLE_KEY fails clearly with 503
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://demo-project.supabase.co";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "sb_publishable_wrong_key_here";
+
+      await expect(service.getTransferByCode("7GZDHV")).rejects.toMatchObject({
+        code: "CONFIGURATION_ERROR",
+        statusCode: 503,
+      });
+
+      // 2. PostgREST 42501 permission denied on SELECT is surfaced as 503 CONFIGURATION_ERROR, not 404
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "sb_secret_valid_format_key";
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            code: "42501",
+            message: "permission denied for table transfers",
+          }),
+          {
+            status: 403,
+            headers: { "Content-Type": "application/json" },
+          }
+        )) as typeof fetch;
+
+      await expect(service.getTransferByCode("7GZDHV")).rejects.toMatchObject({
+        code: "CONFIGURATION_ERROR",
+        statusCode: 503,
+      });
+    } finally {
+      globalThis.fetch = origFetch;
+      if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+      if (prevServiceKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      else process.env.SUPABASE_SERVICE_ROLE_KEY = prevServiceKey;
+    }
+  });
 });

@@ -4,11 +4,39 @@ import { cookies } from "next/headers";
 import { TransferServiceError } from "../types";
 
 /**
+ * Detects if a value placed in SUPABASE_SERVICE_ROLE_KEY is actually a public/anon key
+ * (`sb_publishable_...`, identical to NEXT_PUBLIC_SUPABASE_ANON_KEY, or a JWT with role "anon").
+ */
+export function isAnonOrPublishableKey(key: string, anonKey?: string): boolean {
+  const trimmed = key.trim();
+  if (trimmed.startsWith("sb_publishable_")) {
+    return true;
+  }
+  if (anonKey && trimmed === anonKey.trim()) {
+    return true;
+  }
+  const parts = trimmed.split(".");
+  if (parts.length === 3) {
+    try {
+      const payload = JSON.parse(
+        Buffer.from(parts[1], "base64url").toString("utf8")
+      ) as { role?: string };
+      if (payload?.role === "anon") {
+        return true;
+      }
+    } catch {
+      // Not a standard JWT; let Supabase validate it
+    }
+  }
+  return false;
+}
+
+/**
  * Checks whether remote Supabase PostgreSQL credentials are configured.
  */
 export function isSupabaseConfigured(): boolean {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   return Boolean(
     url &&
       serviceKey &&
@@ -58,13 +86,23 @@ export function isDeployedCloudRequired(): boolean {
  * preventing silent fallback to ephemeral local disk storage.
  */
 export function assertDeployedDatabaseReady(): void {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+
+  if (serviceKey && isAnonOrPublishableKey(serviceKey, anonKey)) {
+    throw new TransferServiceError(
+      "CONFIGURATION_ERROR",
+      "SUPABASE_SERVICE_ROLE_KEY is set to a public/anon key instead of a service_role or sb_secret_ key. Update SUPABASE_SERVICE_ROLE_KEY in your environment variables.",
+      503
+    );
+  }
+
   if (!isDeployedCloudRequired()) {
     return;
   }
 
   const missing: string[] = [];
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   if (!url || !url.startsWith("http") || url.includes("your-project-ref")) {
     missing.push("NEXT_PUBLIC_SUPABASE_URL");
@@ -93,8 +131,8 @@ let cachedAdminUrl: string | null = null;
 let cachedAdminKey: string | null = null;
 
 export function getSupabaseServiceClient(): SupabaseClient {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
   if (!url || !serviceKey) {
     throw new TransferServiceError(
@@ -114,6 +152,9 @@ export function getSupabaseServiceClient(): SupabaseClient {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
+    },
+    global: {
+      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
     },
   });
 

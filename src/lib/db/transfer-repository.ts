@@ -91,6 +91,35 @@ interface LocalDatabaseState {
   revisions: Record<string, DbRevisionRow[]>;
 }
 
+function throwOnSupabaseQueryError(
+  error: { code?: string; message?: string } | null,
+  operation: string
+): void {
+  if (!error) return;
+  safeLogger.error(`transfer.${operation}_db_error`, {
+    errorCode: error.code,
+    errorMessage: error.message,
+  });
+
+  const msg = error.message ?? "Database query failed.";
+  if (
+    error.code === "42501" ||
+    /permission denied|row-level security|invalid api key/i.test(msg)
+  ) {
+    throw new TransferServiceError(
+      "CONFIGURATION_ERROR",
+      "Supabase denied read access to transfers. Verify SUPABASE_SERVICE_ROLE_KEY is set to your project's service_role or sb_secret_ key (not the anon/publishable key).",
+      503
+    );
+  }
+
+  throw new TransferServiceError(
+    "INTERNAL_ERROR",
+    `Database error during transfer ${operation}: ${msg}`,
+    500
+  );
+}
+
 function mapDbRowToMetadata(row: DbTransferRow): TransferMetadata {
   return {
     id: row.id,
@@ -594,7 +623,9 @@ export class TransferService {
         .eq("short_code", shortCode)
         .maybeSingle();
 
-      if (error || !rowData) {
+      throwOnSupabaseQueryError(error, "retrieve");
+
+      if (!rowData) {
         throw new TransferServiceError(
           "TRANSFER_NOT_FOUND",
           `No transfer found for code "${shortCode}".`,
@@ -768,7 +799,9 @@ export class TransferService {
         .eq("short_code", shortCode)
         .maybeSingle();
 
-      if (findErr || !rowData) {
+      throwOnSupabaseQueryError(findErr, "update_lookup");
+
+      if (!rowData) {
         throw new TransferServiceError(
           "TRANSFER_NOT_FOUND",
           `No transfer found for code "${shortCode}".`,
@@ -1083,7 +1116,9 @@ export class TransferService {
         .eq("short_code", shortCode)
         .maybeSingle();
 
-      if (error || !rowData) {
+      throwOnSupabaseQueryError(error, "retrieve");
+
+      if (!rowData) {
         throw new TransferServiceError(
           "TRANSFER_NOT_FOUND",
           `No transfer found for code "${shortCode}".`,
@@ -1187,7 +1222,9 @@ export class TransferService {
         .eq("short_code", shortCode)
         .maybeSingle();
 
-      if (error || !rowData) {
+      throwOnSupabaseQueryError(error, "retrieve");
+
+      if (!rowData) {
         throw new TransferServiceError(
           "TRANSFER_NOT_FOUND",
           `No transfer found for code "${shortCode}".`,

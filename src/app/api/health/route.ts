@@ -8,6 +8,8 @@ import {
 } from "@/lib/supabase/server";
 import { handleApiError } from "@/lib/api-helpers";
 
+export const dynamic = "force-dynamic";
+
 /**
  * GET /api/health
  * Returns operational status, active storage backend, and purges expired temporary transfers.

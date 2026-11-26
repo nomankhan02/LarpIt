@@ -12,6 +12,8 @@ import {
 import { RetentionMode, TransferServiceError, TransferWithContent } from "@/lib/types";
 import { formatNativeTrigger } from "@/lib/code-generator";
 
+export const dynamic = "force-dynamic";
+
 interface RouteContext {
   params: Promise<{ code: string }>;
 }

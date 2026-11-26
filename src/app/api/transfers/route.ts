@@ -5,6 +5,8 @@ import { RATE_LIMIT_PROFILES } from "@/lib/rate-limit";
 import { enforceRateLimit, handleApiError } from "@/lib/api-helpers";
 import { DeletionStatus, RetentionMode } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
+
 /**
  * POST /api/transfers
  * Creates a new content transfer and generates a unique short code.
